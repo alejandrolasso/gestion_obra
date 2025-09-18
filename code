@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gestión de Empleados de Obra</title>
+<style>
+body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
+header { background-color: #333; color: white; padding: 10px; text-align: center; }
+main { padding: 20px; }
+.hidden { display: none; }
+input, select, button, textarea { padding: 8px; margin: 5px 0; width: 100%; }
+button { cursor: pointer; }
+.flex { display: flex; gap: 10px; align-items: center; }
+.chat { border: 1px solid #ccc; padding: 10px; flex: 1; max-height: 400px; overflow-y: auto; }
+.chat-message { border-bottom: 1px solid #eee; padding: 5px; display: flex; justify-content: space-between; }
+.chat-message span { font-size: 0.9em; color: #555; }
+.materials-list { border: 1px solid #ccc; padding: 10px; margin-top: 20px; max-height: 300px; overflow-y: auto; }
+.materials-item { display: flex; justify-content: space-between; padding: 5px; border-bottom: 1px solid #eee; align-items: center; }
+.fichar-btn { font-size: 18px; padding: 15px; width: 100%; color: white; border: none; }
+.status { margin: 10px 0; font-weight: bold; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+.logout-btn { background-color: #f44336; color: white; border: none; padding: 8px 16px; cursor: pointer; margin-bottom: 10px; }
+.action-btn { width: 25px; height: 25px; padding: 0; text-align: center; line-height: 1; margin-left: 3px; cursor: pointer; font-size: 14px; }
+.material-checkbox { width: 18px; height: 18px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+<h1>Gestión de Empleados de Obra</h1>
+</header>
+<main>
+
+<!-- LOGIN -->
+<div class="login-container" id="login">
+    <h2>Login</h2>
+    <input type="text" id="username" placeholder="Usuario">
+    <input type="password" id="password" placeholder="Contraseña">
+    <button onclick="login()">Entrar</button>
+    <p id="login-error" style="color:red;"></p>
+</div>
+
+<!-- ADMIN -->
+<div class="admin-container hidden" id="admin">
+    <button class="logout-btn" onclick="cerrarSesion()">Cerrar Sesión</button>
+    <h2>Panel Admin</h2>
+
+    <!-- Admin editar cuenta -->
+    <h3>Mi cuenta (Admin)</h3>
+    <label>Usuario:</label>
+    <input type="text" id="admin-username" value="">
+    <label>Contraseña:</label>
+    <input type="password" id="admin-password" value="">
+    <button onclick="guardarAdmin()">Guardar Cambios</button>
+
+    <h3>Crear Obra</h3>
+    <input type="text" id="new-obras" placeholder="Nombre de la obra">
+    <button onclick="crearObra()">Crear Obra</button>
+    <h4>Obras creadas:</h4>
+    <ul id="obras-list"></ul>
+
+    <h3>Crear Empleado</h3>
+    <input type="text" id="new-username" placeholder="Nombre de usuario">
+    <input type="password" id="new-password" placeholder="Contraseña">
+    <label>Asignar obras:</label>
+    <select id="assigned-works" multiple style="height:100px;"></select>
+    <button onclick="crearEmpleado()">Crear Empleado</button>
+    <h4>Empleados creados:</h4>
+    <ul id="employees-list"></ul>
+
+    <h3>Historial de fichajes por empleado</h3>
+    <label>Desde: <input type="date" id="export-desde"></label>
+    <label>Hasta: <input type="date" id="export-hasta"></label>
+    <button onclick="exportarPDFConFechas()">Exportar PDF</button>
+    <button onclick="exportarExcelConFechas()">Exportar Excel</button>
+    <div id="fichajes-por-empleado"></div>
+
+    <h3>Materiales pedidos</h3>
+    <div class="materials-list" id="admin-materials"></div>
+</div>
+
+<!-- EMPLEADO -->
+<div class="employee-container hidden" id="employee">
+    <button class="logout-btn" onclick="cerrarSesion()">Cerrar Sesión</button>
+    <h2>Panel Empleado</h2>
+    <button id="fichar-btn" class="fichar-btn" onclick="fichar()">ENTRAR A TRABAJAR</button>
+    <p class="status" id="work-status">Fuera</p>
+
+    <h3>Mis obras asignadas:</h3>
+    <ul id="mis-obras"></ul>
+
+    <h3>Solicitar Materiales</h3>
+    <div class="flex">
+        <select id="material-obra-select"></select>
+        <textarea id="material-request" placeholder="Escribe tu solicitud"></textarea>
+        <button onclick="enviarMaterial()">Enviar</button>
+    </div>
+    <div class="chat" id="chat"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<script>
+// ADMIN usuario/pass guardados
+let adminUser = localStorage.getItem('adminUser') || 'admin';
+let adminPass = localStorage.getItem('adminPass') || 'admin';
+document.getElementById('admin-username').value = adminUser;
+document.getElementById('admin-password').value = adminPass;
+
+const empleados = [];
+const obras = [];
+let empleadoActual = null;
+let working = false;
+
+// LOGIN
+function login() {
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    if(username===adminUser && password===adminPass){
+        document.getElementById('login').classList.add('hidden');
+        document.getElementById('admin').classList.remove('hidden');
+    } else {
+        const empleado = empleados.find(e=>e.usuario===username && e.password===password);
+        if(empleado){
+            empleadoActual=empleado;
+            document.getElementById('login').classList.add('hidden');
+            document.getElementById('employee').classList.remove('hidden');
+            mostrarObrasEmpleado();
+            actualizarMaterialObras();
+            actualizarChatEmpleado();
+            actualizarBotonFichar();
+        } else {
+            document.getElementById('login-error').innerText='Usuario o contraseña incorrectos';
+        }
+    }
+}
+
+function cerrarSesion(){
+    document.getElementById('login').classList.remove('hidden');
+    document.getElementById('admin').classList.add('hidden');
+    document.getElementById('employee').classList.add('hidden');
+    empleadoActual=null; working=false;
+    document.getElementById('username').value=''; document.getElementById('password').value='';
+}
+
+// --- ADMIN: Cambiar usuario/pass ---
+function guardarAdmin() {
+    const usuario = document.getElementById('admin-username').value.trim();
+    const password = document.getElementById('admin-password').value.trim();
+    if(!usuario||!password){ alert("Usuario y contraseña no pueden estar vacíos"); return; }
+    adminUser = usuario;
+    adminPass = password;
+    localStorage.setItem('adminUser', adminUser);
+    localStorage.setItem('adminPass', adminPass);
+    alert("Datos de admin actualizados. Usa los nuevos datos para iniciar sesión la próxima vez.");
+}
+
+// --- ADMIN: Obras ---
+function crearObra(){const nombre=document.getElementById('new-obras').value.trim(); if(!nombre) return; obras.push({nombre}); actualizarObras(); document.getElementById('new-obras').value='';}
+function actualizarObras(){const ul=document.getElementById('obras-list'); ul.innerHTML=''; const select=document.getElementById('assigned-works'); select.innerHTML=''; obras.forEach((obra,index)=>{const li=document.createElement('li'); li.innerHTML=`${obra.nombre} <button class="action-btn" onclick="editarObra(${index})">✏️</button><button class="action-btn" onclick="eliminarObra(${index})">🗑️</button>`; ul.appendChild(li); const option=document.createElement('option'); option.value=obra.nombre; option.innerText=obra.nombre; select.appendChild(option);});}
+function editarObra(index){const nuevoNombre=prompt("Nuevo nombre:",obras[index].nombre); if(nuevoNombre){const oldName=obras[index].nombre; obras[index].nombre=nuevoNombre; empleados.forEach(emp=>{emp.obras=emp.obras.map(o=>o===oldName?nuevoNombre:o)}); actualizarObras(); actualizarEmpleados();}}
+function eliminarObra(index){if(confirm("Eliminar esta obra?")){const oldName=obras[index].nombre; obras.splice(index,1); empleados.forEach(emp=>{emp.obras=emp.obras.filter(o=>o!==oldName)}); actualizarObras(); actualizarEmpleados();}}
+
+// --- ADMIN: Empleados ---
+function crearEmpleado(){const usuario=document.getElementById('new-username').value.trim(); const password=document.getElementById('new-password').value.trim(); if(!usuario||!password) return; const assigned=Array.from(document.getElementById('assigned-works').selectedOptions).map(o=>o.value); empleados.push({usuario,password,obras:assigned,historial:[],materiales:[]}); actualizarEmpleados(); document.getElementById('new-username').value=''; document.getElementById('new-password').value=''; document.getElementById('assigned-works').selectedIndex=-1;}
+function actualizarEmpleados(){const ul=document.getElementById('employees-list'); ul.innerHTML=''; empleados.forEach((emp,index)=>{const li=document.createElement('li'); li.innerHTML=`Usuario: ${emp.usuario}, Contraseña: ${emp.password}, Obras: ${emp.obras.join(', ')}<button class="action-btn" onclick="editarEmpleado(${index})">✏️</button><button class="action-btn" onclick="eliminarEmpleado(${index})">🗑️</button>`; ul.appendChild(li);}); actualizarFichajesAdmin(); actualizarMaterialesAdmin();}
+function editarEmpleado(index){const emp=empleados[index]; const nuevoUsuario=prompt("Nuevo usuario:",emp.usuario); const nuevaPassword=prompt("Nueva contraseña:",emp.password); const selectedObras=prompt("Obras asignadas (separadas por comas):",emp.obras.join(',')); if(nuevoUsuario && nuevaPassword && selectedObras!==null){emp.usuario=nuevoUsuario; emp.password=nuevaPassword; emp.obras=selectedObras.split(',').map(o=>o.trim()); actualizarEmpleados();}}
+function eliminarEmpleado(index){if(confirm("Eliminar este empleado?")){empleados.splice(index,1); actualizarEmpleados();}}
+
+// --- EMPLEADO: Obras y materiales ---
+function mostrarObrasEmpleado(){const ul=document.getElementById('mis-obras'); ul.innerHTML=''; if(empleadoActual.obras.length>0){empleadoActual.obras.forEach(obra=>{ const li=document.createElement('li'); li.innerText=obra; ul.appendChild(li); });} else { const li=document.createElement('li'); li.innerText='No tienes obras asignadas'; ul.appendChild(li); } actualizarMaterialObras();}
+function actualizarMaterialObras(){const select=document.getElementById('material-obra-select'); select.innerHTML=''; empleadoActual.obras.forEach(obra=>{const option=document.createElement('option'); option.value=obra; option.innerText=obra; select.appendChild(option);});}
+
+// --- EMPLEADO: Fichar ---
+function fichar(){if(!navigator.geolocation){alert("No soporta geolocalización"); return;} navigator.geolocation.getCurrentPosition(pos=>{const lat=pos.coords.latitude.toFixed(6); const lon=pos.coords.longitude.toFixed(6); const hora=new Date().toLocaleString(); working=!working; empleadoActual.historial.push({hora,estado:working?'Trabajando':'Fuera',lat,lon}); actualizarBotonFichar(); actualizarFichajesAdmin();},()=>{alert("No se pudo obtener la geolocalización");});}
+function actualizarBotonFichar(){const btn=document.getElementById('fichar-btn'); const status=document.getElementById('work-status'); if(working){btn.innerText='SALIR DE TRABAJAR'; btn.style.backgroundColor='red'; status.innerText='Trabajando';} else {btn.innerText='ENTRAR A TRABAJAR'; btn.style.backgroundColor='green'; status.innerText='Fuera';}}
+
+// --- ADMIN: Historial y exportación ---
+function filtrarPorFecha(historial){const desde=document.getElementById('export-desde').value; const hasta=document.getElementById('export-hasta').value; if(!desde&&!hasta) return historial; return historial.filter(entry=>{const fecha=new Date(entry.hora); if(desde && fecha<new Date(desde)) return false; if(hasta && fecha>new Date(hasta+"T23:59:59")) return false; return true;});}
+function actualizarFichajesAdmin(){const container=document.getElementById('fichajes-por-empleado'); container.innerHTML=''; empleados.forEach(emp=>{const registros=filtrarPorFecha(emp.historial); if(registros.length===0) return; const h4=document.createElement('h4'); h4.innerText=emp.usuario; container.appendChild(h4); const table=document.createElement('table'); table.innerHTML=`<thead><tr><th>Hora</th><th>Estado</th><th>Latitud</th><th>Longitud</th></tr></thead>`; const tbody=document.createElement('tbody'); registros.forEach(entry=>{const tr=document.createElement('tr'); tr.innerHTML=`<td>${entry.hora}</td><td>${entry.estado}</td><td>${entry.lat||'-'}</td><td>${entry.lon||'-'}</td>`; tbody.appendChild(tr);}); table.appendChild(tbody); container.appendChild(table);});}
+function exportarPDFConFechas(){const { jsPDF }=window.jspdf; const doc=new jsPDF(); let y=10; empleados.forEach(emp=>{const registros=filtrarPorFecha(emp.historial); if(registros.length===0) return; doc.setFontSize(14); doc.text(`Empleado: ${emp.usuario}`,10,y); y+=6; doc.setFontSize(10); doc.text("Hora | Estado | Latitud | Longitud",10,y); y+=6; registros.forEach(entry=>{const line=`${entry.hora} | ${entry.estado} | ${entry.lat||'-'} | ${entry.lon||'-'}`; doc.text(line,10,y); y+=6; if(y>280){doc.addPage(); y=10;}}); y+=4; if(y>280){doc.addPage(); y=10;}}); doc.save('fichajes_empleados.pdf');}
+function exportarExcelConFechas(){const wb=XLSX.utils.book_new(); empleados.forEach(emp=>{const registros=filtrarPorFecha(emp.historial); if(registros.length===0) return; const ws_data=[["Hora","Estado","Latitud","Longitud"]]; registros.forEach(entry=>{ws_data.push([entry.hora,entry.estado,entry.lat||'',entry.lon||'']);}); const ws=XLSX.utils.aoa_to_sheet(ws_data); XLSX.utils.book_append_sheet(wb,ws,emp.usuario);}); XLSX.writeFile(wb,"fichajes_empleados.xlsx");}
+
+// --- MATERIALES ---
+function enviarMaterial(){const chat=document.getElementById('chat'); const text=document.getElementById('material-request').value.trim(); const obra=document.getElementById('material-obra-select').value; if(!text) return; const material={empleado:empleadoActual.usuario,obra,text,comprado:false}; empleadoActual.materiales.push(material); actualizarChatEmpleado(); actualizarMaterialesAdmin(); document.getElementById('material-request').value='';}
+function actualizarMaterialesAdmin(){const adminList=document.getElementById('admin-materials'); adminList.innerHTML = ''; empleados.forEach(emp=>{emp.materiales.forEach((mat,index)=>{const div=document.createElement('div'); div.classList.add('materials-item'); const checkbox=document.createElement('input'); checkbox.type='checkbox'; checkbox.className='material-checkbox'; checkbox.checked = mat.comprado; checkbox.onchange=()=>{mat.comprado=checkbox.checked; actualizarChatEmpleado(emp);}; const eliminarBtn=document.createElement('button'); eliminarBtn.className='action-btn'; eliminarBtn.innerText='🗑️'; eliminarBtn.onclick=()=>{if(confirm("Eliminar material?")){emp.materiales.splice(index,1); actualizarMaterialesAdmin(); actualizarChatEmpleado(emp);}}; div.innerHTML=`<span>${emp.usuario} - ${mat.obra}: ${mat.text}</span>`; div.appendChild(checkbox); div.appendChild(eliminarBtn); adminList.appendChild(div);});});}
+function actualizarChatEmpleado(emp){if(emp!==empleadoActual) emp=empleadoActual; const chat=document.getElementById('chat'); chat.innerHTML=''; emp.materiales.forEach(m=>{const div=document.createElement('div'); div.classList.add('chat-message'); div.innerHTML=`Obra: ${m.obra} - ${m.text} <span>${m.comprado?'✅ Comprado':'⏰ Pendiente'}</span>`; chat.appendChild(div);});}
+</script>
+</body>
+</html>
